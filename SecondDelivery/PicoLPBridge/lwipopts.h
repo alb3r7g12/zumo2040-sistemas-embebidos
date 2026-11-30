@@ -1,9 +1,18 @@
-// Configuración mínima de lwIP para recibir UDP con pico_cyw43_arch_lwip_poll
-// (basada en pico-examples/pico_w/wifi/lwipopts_examples_common.h).
+// Configuración mínima de lwIP para recibir UDP con pico_cyw43_arch_lwip_sys_freertos
+// (basada en pico-examples/pico_w/wifi/lwipopts_examples_common.h y freertos/iperf).
 #ifndef LWIPOPTS_H
 #define LWIPOPTS_H
 
-#define NO_SYS                      1
+// lwIP corre en su propia tarea de FreeRTOS (tcpip_thread); las demás tareas la usan
+// entre cyw43_arch_lwip_begin() y cyw43_arch_lwip_end() (candado del núcleo de lwIP).
+#define NO_SYS                      0
+#define LWIP_TCPIP_CORE_LOCKING     1
+#define LWIP_TCPIP_CORE_LOCKING_INPUT 1
+#define TCPIP_THREAD_STACKSIZE      4096   // bytes: el callback del JSON usa strtof
+#define TCPIP_THREAD_PRIO           4
+#define TCPIP_MBOX_SIZE             8
+#define DEFAULT_THREAD_STACKSIZE    1024
+#define LWIP_TIMEVAL_PRIVATE        0
 #define LWIP_SOCKET                 0
 #define LWIP_NETCONN                0
 #define MEM_LIBC_MALLOC             0

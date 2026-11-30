@@ -1,0 +1,5 @@
+ruidos/
+*.csv
+test_tonos
+banco
+*.wav

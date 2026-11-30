@@ -11,16 +11,17 @@ Prácticas en C con el robot **Pololu Zumo 2040** (RP2040) y la **Raspberry Pi P
 | `ZumoReflectanceStage1/` | Zumo 2040 | Imprime los tiempos de descarga (µs) de los 5 sensores de reflectancia |
 | `SecondDelivery/` | Zumo 2040 + PC | Vuelta a la pista con waypoints de la cámara (CAN), simulador y método para α |
 | `zumo-2040-robot/` | — | Librería oficial de Pololu (submódulo) |
+| `FreeRTOS-Kernel/` | — | FreeRTOS SMP de Raspberry Pi (submódulo; lo usan `SecondDelivery/PicoLPBridge` y `SecondDelivery/ZumoWaypointFollower`) |
 
 ## Clonar
 
-La librería de Pololu es un submódulo, así que se clona con `--recursive`:
+La librería de Pololu y FreeRTOS son submódulos, así que se clona con `--recursive`:
 
 ```bash
 git clone --recursive https://github.com/alb3r7g12/zumo2040-sistemas-embebidos.git
 ```
 
-Si ya lo clonaste sin esa opción: `git submodule update --init`.
+Si ya lo clonaste sin esa opción (o si al compilar no encuentra `FreeRTOS-Kernel`): `git submodule update --init`.
 
 ## Compilar y cargar
 
