@@ -12,7 +12,9 @@ Reto: el Zumo 2040 da una vuelta completa a la pista en serpentina siguiendo 14 
 | `gui/` | Función innovadora: GUI para mandar al Zumo a cualquiera de los 14 waypoints | PC (Python) |
 | `dsp/` | Micrófono (Sistema 2 / módulo DSP): FIR multibanda, banco IIR, Goertzel y validación de tonos; banco de pruebas con AWGN + NoiseX-92. Ver `dsp/README.md` | Pico 2 W y PC |
 | `analysis/` | Mapa de waypoints, gráfica de ruta deseada vs medida y análisis por tramo de los logs | PC (Python) |
-| `alpha/` | Parte E: método y código para α, con su prueba | PC (portable al Zumo) |
+| `ZumoGrayLevel/` | Radio y α con los sensores de reflectancia (pruebas de integración 1 y 2): calibración y medición desde el monitor serial; botón B = ir a la zona más clara | Zumo 2040 |
+| `alpha/` | Método para r y α (`alpha.c`, el mismo que usa `ZumoGrayLevel/`) y su prueba unitaria (`make test`) | PC y Zumo 2040 |
+| `claro/` | Ir a la zona más clara del degradado (`claro.c`, botón B de `ZumoGrayLevel/`) y su prueba en PC (`make test`) | PC y Zumo 2040 |
 | `docs/diagramas.md` | Diagramas de contexto, despliegue y actividades; requisitos; justificación de waypoints | — |
 
 ## Prueba desde cero (con la PCB)
@@ -78,6 +80,64 @@ Durante un recorrido (vuelta con A o GOTO de la GUI), si el sensor de proximidad
 - **Cómo mide:** los LEDs IR del frente se prenden con 6 brillos (pulsos de 56 kHz) y se cuenta con cuántos el TSSP770 del frente ve el reflejo: nivel 0 = nada, 6 = muy cerca. Frena con 2 lecturas seguidas (cada 50 ms) en `OBST_STOP_LEVEL` o más.
 - **Tarea `obstacle` (núcleo 1):** mide el sensor y maneja intermitentes y buzzer. Los LEDs RGB comparten SPI0 y GP3 con el MCP2515, así que se turna el SPI con la tarea `can` mediante un mutex y, tras cada escritura a los LEDs, repone la configuración del SPI del CAN. La tarea `control` solo lee la bandera de obstáculo y decide frenar.
 - **Calibrar (`OBST_STOP_LEVEL` en `obstacle.h`, ahora 6: con 5 frenaba demasiado lejos en la prueba del 26/11):** con el Zumo en reposo el serial imprime `frente: nivel N de 6` cada vez que cambia. Poner un objeto a 12 cm y usar ese N.
+
+## Radio y α con reflectancia (`ZumoGrayLevel/`)
+
+Pruebas de integración 1 (radio) y 2 (α) de la entrega final. En el degradado del tapete el gris solo depende de la distancia r a la esquina blanca. El Zumo lee los 5 sensores, convierte cada tiempo a un radio con la tabla de calibración t_i(r) de ese sensor y ajusta la recta r_i vs s_i: la ordenada es r0 (radio de **S3**, el sensor del centro) y la pendiente es sin α. El método y su prueba están en `alpha/` (`make test`: 6 casos con PASS/FAIL); el firmware compila **el mismo** `alpha.c`.
+
+- **α** = ángulo entre la fila de sensores y la tangente al arco. 0° = el Zumo apunta hacia la esquina negra (o hacia la blanca: la fila no tiene frente, así que α ≡ α + 180°). **Positivo = girado a la izquierda** (antihorario visto desde arriba): el lado de S5 queda más lejos de la esquina blanca. Rango ±90°.
+- **Lectura más fina que Stage1:** el tiempo de descarga se mide con el SysTick a la frecuencia del CPU (no con el timer de 1 µs) y cada medición es el promedio recortado de 32 lecturas (~0.1 s). Hacía falta: entre r = 0.07 y 1.00 m, S3 solo cambia de 39 a 49 µs (~1 µs cada 9 cm), así que con 1 µs de resolución el radio salía a ±9 cm y α a decenas de grados (en Stage1, cuatro puntos con α = 0 en r = 1 m daban 32°, 90°, −48° y 24°).
+- **Dónde funciona bien:** en la simulación (`alpha/make test`), con ruido de 1.5 µs y la tabla de 3 radios de Stage1, α sale con sesgo ≤ 2° y desviación ≤ 10° a partir de r ≈ 1.3 m; antes de 1.0 m la desviación pasa de 30°, porque ahí el gris casi no cambia. Con la tabla real de más radios y la lectura fina debería mejorar; eso es lo que mide la prueba.
+- Es un firmware aparte: después hay que volver a cargar `ZumoWaypointFollower/`. Los motores solo se usan en "ir a lo más claro" (abajo).
+
+### Guía de laboratorio
+
+Mismas condiciones en la calibración y en la prueba: pilas puestas, switch en ON, misma luz. Marcar en el chasis dónde queda **S3** (centro de la fila de sensores, al frente por abajo): todos los radios se miden con cinta desde la esquina blanca hasta ese punto. Guardar todo el serial en `logs/gris_<fecha>.txt` (las líneas `C,` y `M,` son el CSV para el reporte).
+
+1. Cargar `ZumoGrayLevel/` y abrir el monitor serial. Los comandos se escriben y se mandan con **Send**.
+2. **Calibración (α = 0):** `n` y luego, sobre la diagonal (de la esquina blanca a la negra), con el Zumo apuntando hacia la esquina negra, `c 0.30`, `c 0.50`, … `c 1.90` (cada 0.2 m; hasta 12 radios). Si sale `AVISO: Si no crece`, repetir ese radio. Al final `t` imprime la tabla en C: pegarla en `CAL_DEFAULT` de `main.c` (y subirla al repo) para no repetir la calibración.
+3. **Prueba 1, radio:** fuera de la diagonal (el gris es radial: la dirección no importa) y en radios que no se calibraron, por ejemplo 0.6, 1.0, 1.4, 1.6 y 1.8 m, con α = 0: `m 1.40 0` (3 veces por punto, levantando y recolocando el Zumo). `s` imprime el error promedio, RMS y máximo del radio.
+4. **Prueba 2, α:** en r = 1.4 y 1.7 m, con α = −60, −30, 0, 30 y 60° (transportador sobre la línea radial que pasa por S3): `x` (borra el resumen de la prueba 1) y luego `m 1.70 30`, etc. Al final, `s`.
+5. Botón **A** = medir sin referencia (útil sin teclado; el LED amarillo prende mientras lee).
+
+Criterio propuesto (ajustar con los datos reales antes de reportarlo): radio con |error| ≤ 50 mm y α con |error| ≤ 10° para r ≥ 1.3 m.
+
+## Ir a la zona más clara (`claro/`, botón B de `ZumoGrayLevel/`)
+
+Pedido del profesor (30/11): poner el Zumo en cualquier punto del degradado, apretar un botón y que llegue solo a la zona más clara usando los sensores de reflectancia. Está en el mismo firmware `ZumoGrayLevel/`: **botón B** (o el comando `g`) arranca y, en marcha, **B otra vez = paro**. El método está en `claro/claro.c` y su prueba en PC en `claro/` (`make test`: 8 casos con un Zumo y el degradado del 30/11 simulados).
+
+**Método: "corre y voltea"** (como la quimiotaxis de una bacteria). Solo compara el gris de dos lugares separados ~13 cm, siempre leyendo **quieto** (32 lecturas, suma de los 5 sensores). No usa la tabla de calibración ni α, ni necesita saber cuánto gira el Zumo:
+
+1. Mide aquí y avanza un tramo de 1 s (~13 cm).
+2. Si allá está más claro (al menos 15 µs, para que los brillos no lo engañen), se queda y sigue en esa dirección.
+3. Si no, regresa el tramo, gira ~70° (500 ms) y prueba otra dirección.
+4. Si en 6 intentos seguidos (más de una vuelta) ninguna dirección aclara, llegó.
+
+Historia (lab 30/11): la primera versión barría girando sobre su eje y buscaba hacia dónde leían más claro los sensores (están ~4 cm adelante del centro de giro). En el Zumo real la suma brincaba ±100 µs mientras giraba (el chasis se mece con las orugas) y esa diferencia es mayor que la del gris en un círculo de 8 cm, así que se perdía; leyendo quieto por pulsos tampoco funcionó. Comparar lugares a 13 cm da diferencias 3–4 veces mayores.
+
+**Hacia lo oscuro (botón B por defecto, `B_A_LO_OSCURO` en `ZumoGrayLevel/main.c`; por serial `o` = oscuro y `g` = claro).** En el lab (30/11) hacia lo claro se quedaba a medio camino: abajo de ~0.9 m el gris casi no cambia (en la calibración, la suma de los 5 sensores sube ~15 µs entre 0.5 y 0.7 m contra ~430 µs entre 1.1 y 1.3 m), así que las diferencias quedan del tamaño del ruido y de los brillos. Hacia lo oscuro el gris cambia cada vez más, así que la señal crece conforme avanza.
+
+En la simulación (`claro/make test`, con el meneo al moverse) llega de r = 1.25 m a 0.43–0.66 m en 29–54 s hacia lo claro, y de 0.9–1.1 m hasta la zona negra (1.45 m en el modelo) en ~30 s hacia lo oscuro, sin importar hacia dónde mire al inicio, aunque gire más lento o distinto a cada lado. Salida serial: `P,paso,accion,aqui_us,alla_us,mejora_us` por tramo (A = avanzó y se aclaró, R = regresa y gira).
+
+**Hacia lo claro con la cámara (botón B, versión final del 30/11).** Con la calibración hecha con la cámara se vio que abajo de ~0.75 m el gris ya no cambia para los sensores (y ni siquiera va en orden), así que ahí ningún método solo con sensores puede seguir. Reparto (fusión de sensores):
+
+1. **Los sensores deciden la dirección:** en cada punto prueba dos rumbos a 90° (avanza ~10 cm, mide y regresa). El cambio de la suma de los 5 sensores en cada rumbo es una componente del gradiente del gris; gira hacia donde baja más rápido (la cámara solo da el rumbo para girar exacto). Salida: `G,iter,suma_us,cambio_a_us,cambio_b_us,rumbo_deg`.
+2. Avanza tramos de ~13 cm mientras aclare; si deja de aclarar, vuelve a medir el gradiente.
+3. **Los sensores deciden cuándo llegó a la zona clara:** suma < 335 µs (≈0.8 m en la tabla del 30/11).
+4. Ahí la cámara lo lleva a la esquina blanca (0,0): `V,...`.
+
+En la simulación con la calibración real llega a ≤ 3 cm de la esquina blanca desde 1.0–1.4 m en 25–35 s (4 casos, 5 semillas). Sin cámara usa "corre y voltea" y se queda en el borde de la zona clara.
+
+**Apoyo de la cámara (hacia lo oscuro, desde la esquina clara).** A menos de ~0.7 m de la esquina blanca el gris es plano y los sensores no tienen de dónde agarrarse (en el lab, desde ahí se paseaba hasta salirse del tapete, aun con tramos de 26 y 40 cm). Por eso `ZumoGrayLevel` recibe la pose LP_POSE (0x100) de la Pico 2 W por CAN, como `ZumoWaypointFollower`. Si al apretar B está a menos de 0.7 m de la esquina blanca, primero se orienta de espaldas a la esquina (pulsos de giro con el ángulo de la cámara) y avanza en recta por tramos de ~8 cm hasta salir de esa zona; de ahí en adelante deciden los sensores. Al terminar, si hay pose, **regresa con la cámara al punto donde midió lo más oscuro** (en la primera prueba con cámara llegó a 1186 µs en la orilla oscura, se pasó del tapete y, entre regresos y giros, terminó en 660 µs). Sin pose, o sin esquina guardada, funciona solo con sensores. Salida serial: `E,...` (alejarse de la esquina) y `V,...` (volver a lo mejor), con `mov,x,y,theta_deg,dist_m,error_rumbo_deg`.
+
+- **Esquina blanca:** poner el Zumo en la esquina blanca y mandar `w`; imprime `#define WHITE_X`/`WHITE_Y` para pegarlos en `ZumoGrayLevel/main.c` y no repetirlo. `p` imprime la pose.
+- Hace falta la Pico 2 W con `PicoLPBridge` y la cámara del lab, igual que en la vuelta.
+
+**En vivo en la PC (`gui/gris_en_vivo.py`).** La GUI se conecta al **USB del Zumo** (el mismo del monitor serial, que debe estar cerrado; hace falta `pip install pyserial`) y a la cámara. Le manda `v` al Zumo, que imprime cada 200 ms `D,r_m,suma_us,en_tabla` con el radio de la tabla (`q` lo calla), y el botón **Medir ángulo** manda `l` y toma β de la línea `L`. La GUI también le pasa al Zumo la pose de la cámara por el USB (`P x y ang_deg`), así que para medir β no hace falta la pose por CAN. `python gui/gris_en_vivo.py --puerto COM6` dibuja el degradado (blanca = (0,0), oscura = (1,1)) y al Zumo según la cámara; **solo cuando la cámara lo ve dentro del degradado** dibuja en morado el arco de radio r que dicen los sensores y, si ya se midió β, el punto que sale de juntar r, β y el rumbo de la cámara, con sus errores contra la cámara. (Primero se intentó mandarlo por CAN y la Pico, pero en el lab el reenvío UDP Pico → laptop fallaba; por USB no depende de eso.)
+
+**Localizar con el gris (comando `l`).** El degradado es radial: el gris solo depende de la distancia r a la esquina blanca. Por eso los sensores dan dos cosas: **r** (de la tabla de calibración, con `alpha_estimate`) y **β**, hacia dónde queda la esquina blanca respecto al frente del Zumo (0 = enfrente, positivo = a la izquierda), con el gradiente medido en cuatro rumbos a 90° (en cada uno avanza ~10 cm y regresa; diferencia centrada adelante − atrás en cada eje, que cancela la curvatura del degradado) y vuelve a su rumbo. En `make test` de `claro/` hay 4 casos de β (error < 15°; sale entre −10° y +10° con varias semillas). Con r y β se sabe en qué arco está y cómo está orientado respecto a la esquina, pero no en qué punto del arco: todo el arco se ve igual. Para x, y y θ absolutos hace falta la cámara (o saber de antemano sobre qué recta está). `l` imprime la comparación contra la cámara: `L,r_sens_m,r_cam_m,err_r_mm,beta_sens_deg,beta_cam_deg,err_beta_deg,en_tabla`. Prueba en el lab (30/11, 5 puntos en distintos rumbos, `logs/gris_30nov.txt`): entre 0.85 y 1.34 m, radio RMS 45 mm (máx 78) y β RMS 23° (máx 36°), contra α RMS 43° con el método de `alpha.c`; en 0.71 m (fuera de la tabla) el radio salió bien de suerte, pero β falló por 36°. Abajo de ~0.75 m el gris es plano y ni r ni β salen confiables.
+
+Limitaciones: el logo blanco de la esquina oscura y la orilla blanca del tapete también son "más claros"; arrancar a más de ~15 cm de ellos. Los tiempos de avance y de giro son constantes de `claro.c` (`STEP_MS`, `TURN_MS`, `IMPROVE_MIN`, `PIVOT_COUNTS`, `FWD_COUNTS`).
 
 ## Cómo funciona el seguidor (`follower.c`)
 
@@ -198,4 +258,5 @@ Lo que no modela el simulador: que la cámara deje de ver el marcador por imagen
 - [ ] Guardar en `logs/` los seriales de las vueltas 7 y 8 y sacar el RMS con `analysis/analizar_vueltas.py`.
 - [x] GUI de waypoints en pista (26/11): GOTO, llegada, Alto y el dibujo del Zumo funcionan. Al llegar se queda el parpadeo del LED amarillo (decisión del equipo, 26/11).
 - [x] Obstáculos en pista (26/11): frena bien con `OBST_STOP_LEVEL` 6 (el máximo). Si frena demasiado lejos, bajar la potencia de los LEDs IR.
-- [ ] Parte E: medir t_i(r) con α = 0 en 5–7 radios (por ejemplo 0.25, 0.5, 0.75, 1.0, 1.25, 1.5 y 1.75 m) y cargarlos en la tabla de `alpha_test.c`. Opcional: validar con α = 45° y 90° en r = 1.5 m.
+- [x] Radio y α (`ZumoGrayLevel/`), lab 30/11 (`logs/gris_30nov.txt`). Abajo de 1 m el degradado deriva ~5 µs (más que su pendiente) y en la esquina oscura hay un logo blanco, así que se calibró en 1.0–1.3 m (tabla ya en `CAL_DEFAULT`). Radio (α = 0, 8 mediciones): |e| prom 35 mm, RMS 40 mm, máx 69 mm, 7/8 ≤ 50 mm. α en r = 1.20 m: 0/30/45/60/90° → errores +3.8/+10.0/−30.6/−23.3/−48.2° (bien hasta 30°; al girar, S3 se movió ~8 cm porque se giró sobre el centro del Zumo).
+- [x] Función innovadora con tonos, lab 30/11 (`logs/innovadora_30nov_resumen.txt`): 4/4 viajes (2 con ruido de 0 dB y 2 con −5 dB), 2 con giro de 180°; error al llegar prom 10.5 mm, máx 20 mm.

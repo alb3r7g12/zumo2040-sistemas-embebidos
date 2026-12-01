@@ -1,0 +1,11 @@
+# Prueba innovadora + tonos, 30/11/2026 ~14:40 (ZumoWaypointFollower FreeRTOS, GUI + tonos por bocina)
+# Error al llegar = pose quieta tras "LLEGO" vs waypoint de waypoints.c
+viaje,destino,tono,sentido,giro180,tramos,largo_m,tiempo_s,pose_final,waypoint,error_mm,|ey|max_mm
+1,P2,1 (1250 Hz),adelante,no,3,1.10,8.65,(-0.238,1.052),(-0.226,1.062),16,14
+2,P11,2 (1750 Hz),atras,si (1.3 s, -67->66 deg),6,1.93,16.21,(0.390,0.173),(0.373,0.163),20,51
+3,P4,1 (1250 Hz),adelante,si (1.7 s, 82->-69 deg),8,2.85,23.09,(-0.070,0.356),(-0.075,0.355),5,50
+4,P6,1 (1250 Hz),adelante,no,2,0.92,6.68,(0.074,1.058),(0.075,1.058),1,17
+# 4/4 tonos reconocidos con la acción correcta: 2 viajes con ruido de 0 dB y 2 con −5 dB (Luis no anotó cuál fue cuál).
+# Error al llegar: prom 10.5 mm, max 20 mm. Peor |ey| en la recta P1->P14 recorrida hacia atrás (~50 mm).
+# FreeRTOS: núcleo 0 2.8-3.96 %, núcleo 1 7.0-7.1 %; edad de la pose 20 ms (max 21); 0 poses reemplazadas, 0 logs perdidos; control_pose 113-118 us prom (max 172); ruta_plan 886-889 us; giro 18 us.
+# Al final se movió el Zumo a mano y se perdió la pose (esperando LPdata, CAN sin errores: TEC=0 REC=0).

@@ -78,7 +78,7 @@ Detalle de `SecondDelivery/` (ver su `README.md`, la fuente más completa):
 - Constantes actuales en `ZumoWaypointFollower/main.c`: `MOTOR_K 7000`, `MOTOR_DEAD 850`, `WHEEL_BASE 0.085`, `CAM_LATENCY 0.16`, `V_STRAIGHT 0.15`, `V_ARC 0.10` m/s, `POSE_TIMEOUT_MS 800` (las vueltas de la tabla de abajo se corrieron con `CAM_LATENCY 0.12` y 0.08/0.06 m/s).
 - Desde el 25-nov el seguidor también corre entre poses (`follower_tick`, cada 20 ms) y ajusta con la cámara las ganancias reales g_v y g_ω (en pista el Zumo giraba ~0.3 veces la ω mandada y se abría 15–25 mm en todos los arcos). Ver "Cómo funciona el seguidor" en `SecondDelivery/README.md`.
 - Botón A = vuelta desde P14 mirando a +y; botón B = calibración (fuera de vuelta) o paro (durante la vuelta).
-- `alpha/`: parte E, método para estimar α con los sensores de reflectancia (pendiente cargar mediciones reales t_i(r)).
+- `alpha/`: método para estimar r y α con los sensores de reflectancia y su prueba unitaria; lo usa `ZumoGrayLevel/` (pendiente la calibración real t_i(r)).
 - `analysis/plot_route.py` (con `uv run`): mapa de waypoints y ruta deseada vs. medida a partir del log serial (líneas `L,...`).
 - `docs/`: diagramas en Mermaid, reporte (`.docx`/`.pdf`) y su generador (`generador/build.js`, `figs.py`).
 - `logs/`: salidas seriales reales de las pruebas.
@@ -95,12 +95,12 @@ Requisitos completos: `docs/Final_Evidence_TE2004B_AD26.pdf`. El reporte final d
 |---|---|---|---|
 | 1 | Movimiento en lazo abierto (comandos + tiempo) | `MotorTests/` solo mueve un motor 1.5 s | Diagrama 1 |
 | 2 | Lazo cerrado con encoders (p. ej. distancia/cuadrado) | No hay código de encoders en el repo | Diagrama 2, unitaria sugerida |
-| 3 | Estimación de radio en el Zumo | Solo en PC (`alpha_radius`) con 3 radios; Stage1 imprime tiempos crudos | Integración 1 |
-| 4 | Estimación de α en el Zumo | Solo en PC (`alpha/`); faltan radios de calibración reales | Integración 2 |
-| 5 | Multinúcleo / hilos con sincronización | **FreeRTOS SMP** (pedido por el profesor, como la actividad 4) en Zumo y Pico 2 W: tareas fijas a cada núcleo, colas, mutex de SPI0 y notificaciones desde la interrupción; tiempos por tarea en `common/rtos_stats.c` (ver "Reparto entre núcleos" en `SecondDelivery/README.md`). Falta cargarlo y probarlo en el laboratorio | Integración 3 |
+| 3 | Estimación de radio en el Zumo | `SecondDelivery/ZumoGrayLevel/` (firmware aparte, sin CAN): calibra t_i(r) y mide r0 y α desde el monitor serial con el mismo `alpha.c`; lectura con SysTick (resolución < 1 µs) y promedio de 32. Compila; falta calibrar en el degradado y correr la prueba (guía en el README) | Integración 1 |
+| 4 | Estimación de α en el Zumo | Mismo firmware que #3 (`m R A` compara contra la referencia y `s` da el resumen de errores). Falta la prueba en el laboratorio | Integración 2 |
+| 5 | Multinúcleo / hilos con sincronización | **FreeRTOS SMP** (pedido por el profesor, como la actividad 4) en Zumo y Pico 2 W: tareas fijas a cada núcleo, colas, mutex de SPI0 y notificaciones desde la interrupción; tiempos por tarea en `common/rtos_stats.c` (ver "Reparto entre núcleos" en `SecondDelivery/README.md`). Probado en el lab el 28/11 (vuelta 10: 51.41 s, núcleo 0 al 4.3 %, núcleo 1 al 7.1 %) | Integración 3 |
 | 6 | Micrófono: muestreo, filtrado de ruido, reconocer tonos y mandar la acción por CAN al Zumo | `SecondDelivery/dsp/` + `PicoLPBridge/audio.c` (sobre el avance de Agustín): FIR multibanda, banco IIR, Goertzel, validación; el tono va al Zumo por WP_TONE (0x112): 1250 Hz = adelante, 1750 Hz = atrás (antes mandaban a P2 y P10). Banco en PC listo (`make test`, `make graficas`). Probado en el lab (28/11): P2 y P10 OK, 10/10 aciertos hasta −5 dB y 0/10 a −10 dB, FIR 8.77 µs/muestra (audio 16.3 % del núcleo 1) | Sistema 2 |
 | 7 | Función innovadora: GUI para ir a un waypoint, con el sentido elegido por tono | `SecondDelivery/gui/` + `goto_wp.c` + IDs 0x110/0x111/0x112: clic en un punto, el Zumo espera el tono (1250 Hz adelante, 1750 Hz atrás) y, si mira al otro lado, gira 180° sobre su eje y sigue la pista al revés. Probado en `sim/` (`make test`); falta probarlo en pista (sobre todo el giro y los arcos al revés), definir la acción al llegar y la aprobación del profesor | Sistema 3 |
-| 8 | Pruebas unitarias con criterio pass/fail | `alpha_test.c` y `sim/` existen pero no son pruebas unitarias formales | Unitarias (≥2) |
+| 8 | Pruebas unitarias con criterio pass/fail | Tres con PASS/FAIL (`make test`): `sim/test_goto.c` (10 casos), `dsp/test_tonos.c` (12) y `alpha/alpha_test.c` (6) | Unitarias (≥2) |
 | 9 | Firmware integrado del Zumo (modos: vuelta LP, radio/α, comandos por tono) | Cada función es un proyecto aparte | Sistema 1–3 |
 
 Ya cumplido: CAN (0x100), wireless (PicoLPBridge) y vuelta con LP y waypoints (Sistema 1).
